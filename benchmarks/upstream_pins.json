@@ -1,0 +1,32 @@
+{
+  "SimplicityHL": {
+    "url": "https://github.com/BlockstreamResearch/SimplicityHL.git",
+    "sha": "71f6419690d0e6438f1e3f5a8a9787ed5d05b52b",
+    "date": "2026-12-23T11:32:22+02:00",
+    "subject": "Merge BlockstreamResearch/SimplicityHL#472: Prepare for MOD-1 by removing code related to MOD-2"
+  },
+  "rust-simplicity": {
+    "url": "https://github.com/BlockstreamResearch/rust-simplicity.git",
+    "sha": "b18b478825eed8349168b7969d0224cd43fb9faa",
+    "date": "2026-12-24T13:44:10Z",
+    "subject": "Merge BlockstreamResearch/rust-simplicity#425: Expose `human_encode::Token` publicly"
+  },
+  "shrincs-simplicity-verifier": {
+    "url": "https://github.com/BlockstreamResearch/shrincs-simplicity-verifier.git",
+    "sha": "9d3791a2331928d6596abf922c5125ffec58aeeb",
+    "date": "2026-10-01T13:01:27+02:00",
+    "subject": "use casting before hashing, change loop counter types (#13)"
+  },
+  "simple-groth16": {
+    "url": "https://github.com/BlockstreamResearch/simple-groth16.git",
+    "sha": "7f92e81570dc1b84664876ec4f288a3e9de9b0b5",
+    "date": "2026-12-10T11:03:01+02:00",
+    "subject": "Merge pull request #36 from BlockstreamResearch/research/bls12-381-cost"
+  },
+  "simplicity": {
+    "url": "https://github.com/BlockstreamResearch/simplicity.git",
+    "sha": "748d8215ba8aafa5dafe05000b66a60e4a457203",
+    "date": "2026-12-24T13:47:12Z",
+    "subject": "Merge BlockstreamResearch/Simplicity#357: Allow QuickCheck 2.16 in Simplicity.cabal"
+  }
+}

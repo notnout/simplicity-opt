@@ -1,0 +1,7 @@
+upstream/
+.cache/
+target/
+lean/.lake/
+benchmarks/history.jsonl
+*.log
+.DS_Store

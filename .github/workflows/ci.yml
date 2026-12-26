@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust:
+    name: Rust Build, Test & Consensus Corpus
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+      - name: Setup pinned upstream repositories
+        run: ./scripts/setup_upstream.sh
+      - name: Clippy
+        run: cargo clippy --profile fast --all-targets -- -D warnings
+      - name: Unit & differential fuzz tests
+        run: cargo test --profile fast
+      - name: Build simp-opt
+        run: cargo build --profile fast
+      - name: Build benchmark corpus cache
+        run: ./target/fast/simp-opt build-cache
+      - name: Optimize corpus & verify C CHECK_ALL + tamper parity
+        run: ./target/fast/simp-opt opt --tamper
+
+  lean:
+    name: Lean 4 Constructive Proof Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install elan and Lean toolchain
+        run: |
+          curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(tr -d '[:space:]' < lean/lean-toolchain)"
+      - name: Verify Lean 4 proofs & constructive axioms
+        run: ./scripts/check_lean.sh lean --src-dir SimplicityOpt --audit-file SimplicityOpt/AxiomCheck.lean --constructive --strict-warnings --expected-count 32
+
+  hygiene:
+    name: Repository Hygiene & Link Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run hygiene linter
+        run: python3 scripts/check_hygiene.py . --check-mermaid --check-hype

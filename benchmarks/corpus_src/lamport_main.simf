@@ -1,0 +1,313 @@
+fn adrs_256(layer: u32, tree_1: u32, tree_2: u64, adrs_type: u32, word_1: u32, word_2: u32, word_3: u32) -> u256 {
+    <(u128, u128)>::into((
+        <(u64, u64)>::into((<(u32, u32)>::into((layer, tree_1)), tree_2)),
+        <(u64, u64)>::into((<(u32, u32)>::into((adrs_type, word_1)), <(u32, u32)>::into((word_2, word_3))))
+    ))
+}
+fn sha256_tail_16(value: u128, bit_len: u64) -> u256 {
+    <(u128, u128)>::into((value, <(u64, u64)>::into((0x8000000000000000, bit_len))))
+}
+fn sha256_tail_0(bit_len: u64) -> u256 {
+    <(u128, u128)>::into((0x80000000000000000000000000000000, <(u64, u64)>::into((0, bit_len))))
+}
+fn sha256_finish(midstate: u256, bit_len: u64) -> u256 {
+    jet::sha_256_block(
+        midstate,
+        0x8000000000000000000000000000000000000000000000000000000000000000,
+        <(u128, u128)>::into((0, <(u64, u64)>::into((0, bit_len))))
+    )
+}
+fn sha256_finish_4(midstate: u256, value: u32, bit_len: u64) -> u256 {
+    jet::sha_256_block(
+        midstate,
+        <(u128, u128)>::into((<(u32, u32, u32, u32)>::into((value, 0x80000000, 0, 0)), 0)),
+        <(u128, u128)>::into((0, <(u64, u64)>::into((0, bit_len))))
+    )
+}
+fn sha256_of_256(value: u256) -> u256 {
+    jet::sha_256_block(jet::sha_256_iv(), value, sha256_tail_0(256))
+}
+fn truncate_128(value: u256) -> u128 {
+    let (high, _): (u128, u128) = <u256>::into(value);
+    high
+}
+fn wrapping_add_32(a: u32, b: u32) -> u32 {
+    let (_, sum): (bool, u32) = jet::add_32(a, b);
+    sum
+}
+fn xmss_path_root(state: (u128, u32, u32, u256, u32, u32, u64)) -> u128 {
+    let (root, _, _, _, _, _, _): (u128, u32, u32, u256, u32, u32, u64) = state;
+    root
+}
+fn uxmss_path_root(state: (u128, bool, u256, u32)) -> u128 {
+    let (root, _, _, _): (u128, bool, u256, u32) = state;
+    root
+}
+fn wrapping_add_8(a: u8, b: u8) -> u8 {
+    let (_, sum): (bool, u8) = jet::add_8(a, b);
+    sum
+}
+fn eq_128(val1: u128, val2: u128) -> bool {
+    jet::eq_256(<(u128, u128)>::into((0, val1)), <(u128, u128)>::into((0, val2)))
+}
+fn right_shift_256(value: u256, shift: u8) -> u256 {
+    let (a, b, c, d): (u64, u64, u64, u64) = <u256>::into(value);
+    let (a, b, c, d): (u64, u64, u64, u64) = match jet::lt_8(shift, 64) {
+        true => (a, b, c, d),
+        false => {
+            match jet::lt_8(shift, 128) {
+                true => (0, a, b, c),
+                false => {
+                    match jet::lt_8(shift, 192) {
+                        true => (0, 0, a, b),
+                        false => (0, 0, 0, a),
+                    }
+                }
+            }
+        }
+    };
+    let shift: u8 = jet::modulo_8(shift, 64);
+    let (_, left_shift): (bool, u8) = jet::subtract_8(64, shift);
+    let new_d: u64 = jet::or_64(jet::left_shift_64(left_shift, c), jet::right_shift_64(shift, d));
+    let new_c: u64 = jet::or_64(jet::left_shift_64(left_shift, b), jet::right_shift_64(shift, c));
+    let new_b: u64 = jet::or_64(jet::left_shift_64(left_shift, a), jet::right_shift_64(shift, b));
+    let new_a: u64 = jet::right_shift_64(shift, a);
+    <(u64, u64, u64, u64)>::into((new_a, new_b, new_c, new_d))
+}
+fn right_shift_128(value: u128, shift: u8) -> u128 {
+    let (a, b, c, d): (u32, u32, u32, u32) = <u128>::into(value);
+    let (a, b, c, d): (u32, u32, u32, u32) = match jet::lt_8(shift, 32) {
+        true => (a, b, c, d),
+        false => {
+            match jet::lt_8(shift, 64) {
+                true => (0, a, b, c),
+                false => {
+                    match jet::lt_8(shift, 96) {
+                        true => (0, 0, a, b),
+                        false => (0, 0, 0, a),
+                    }
+                }
+            }
+        }
+    };
+    let shift: u8 = jet::modulo_8(shift, 32);
+    let (_, left_shift): (bool, u8) = jet::subtract_8(32, shift);
+    let new_d: u32 = jet::or_32(jet::left_shift_32(left_shift, c), jet::right_shift_32(shift, d));
+    let new_c: u32 = jet::or_32(jet::left_shift_32(left_shift, b), jet::right_shift_32(shift, c));
+    let new_b: u32 = jet::or_32(jet::left_shift_32(left_shift, a), jet::right_shift_32(shift, b));
+    let new_a: u32 = jet::right_shift_32(shift, a);
+    <(u32, u32, u32, u32)>::into((new_a, new_b, new_c, new_d))
+}
+fn get_bit_at(value: u256, possition: u8) -> u1 {
+    let (a, b, c, d): (u64, u64, u64, u64) = <u256>::into(value);
+    let part: u64 = match jet::lt_8(possition, 64) {
+        true => d,
+        false => {
+            match jet::lt_8(possition, 128) {
+                true => c,
+                false => {
+                    match jet::lt_8(possition, 192) {
+                        true => b,
+                        false => a,
+                    }
+                },
+            }
+        },
+    };
+    let (_, in_part_possition): (u8, u8) = jet::div_mod_8(possition, 64);
+    <bool>::into(jet::lt_64(0, jet::and_64(part, jet::left_shift_64(in_part_possition, 1))))
+}
+fn get_byte_at(value: u256, possition: u8) -> u8 {
+    assert!(jet::lt_8(possition, 32));
+    let (a, b, c, d): (u64, u64, u64, u64) = <u256>::into(value);
+    let part: u64 = match jet::lt_8(possition, 8) {
+        true => d,
+        false => {
+            match jet::lt_8(possition, 16) {
+                true => c,
+                false => {
+                    match jet::lt_8(possition, 24) {
+                        true => b,
+                        false => a,
+                    }
+                },
+            }
+        },
+    };
+    let possition: u8 = jet::modulo_8(possition, 8);
+    let (a, b, c, d): (u16, u16, u16, u16) = <u64>::into(part);
+    let part: u16 = match jet::lt_8(possition, 2) {
+        true => d,
+        false => {
+            match jet::lt_8(possition, 4) {
+                true => c,
+                false => {
+                    match jet::lt_8(possition, 6) {
+                        true => b,
+                        false => a,
+                    }
+                },
+            }
+        },
+    };
+    let possition: u8 = jet::modulo_8(possition, 2);
+    let (a, b): (u8, u8) = <u16>::into(part);
+    match jet::eq_8(possition, 0) {
+        true => b,
+        false => a,
+    }
+}
+fn get_byte_at_128(value: u128, possition: u8) -> u8 {
+    assert!(jet::lt_8(possition, 16));
+    let (a, b, c, d): (u32, u32, u32, u32) = <u128>::into(value);
+    let part: u32 = match jet::lt_8(possition, 4) {
+        true => a,
+        false => {
+            match jet::lt_8(possition, 8) {
+                true => b,
+                false => {
+                    match jet::lt_8(possition, 12) {
+                        true => c,
+                        false => d,
+                    }
+                },
+            }
+        },
+    };
+    let possition: u8 = jet::modulo_8(possition, 4);
+    let (a, b, c, d): (u8, u8, u8, u8) = <u32>::into(part);
+    match jet::eq_8(possition, 0) {
+        true => a,
+        false => {
+            match jet::eq_8(possition, 1) {
+                true => b,
+                false => {
+                    match jet::eq_8(possition, 2) {
+                        true => c,
+                        false => d,
+                    }
+                },
+            }
+        },
+    }
+}
+fn get_at_array_iter(el: u256, ctx: (u8, u8, u256)) -> (u8, u8, u256) {
+    let (idx, pos, saved): (u8, u8, u256) = ctx;
+    match jet::eq_8(idx, pos) {
+        true => {
+            let (_, new_pos): (bool, u8) = jet::add_8(pos, 1);
+            (idx, new_pos, el)
+        },
+        false => {
+            let (_, new_pos): (bool, u8) = jet::add_8(pos, 1);
+            (idx, new_pos, saved)
+        }
+    }
+}
+fn get_at_array_128_iter(el: u128, ctx: (u32, u32, u128)) -> (u32, u32, u128) {
+    let (idx, pos, saved): (u32, u32, u128) = ctx;
+    match jet::eq_32(idx, pos) {
+        true => {
+            let (_, new_pos): (bool, u32) = jet::add_32(pos, 1);
+            (idx, new_pos, el)
+        },
+        false => {
+            let (_, new_pos): (bool, u32) = jet::add_32(pos, 1);
+            (idx, new_pos, saved)
+        }
+    }
+}
+type WOTSSignature = ([u256; 64], [u256; 3]);
+type WOTSKey = ([u256; 64], [u256; 3]);
+type WOTSSignProof = (u256, WOTSSignature, WOTSKey);
+type KeyPair = (u256, u256);
+type LamportSignProof = (u256, [u256; 256], [KeyPair; 256]);
+type SPHINCSFORSSignaturePart = (u128, [u128; 22]);
+type SPHINCSFORSSignature = (u256, ([SPHINCSFORSSignaturePart; 4], [SPHINCSFORSSignaturePart; 1]));
+type SPHINCSWOTSTWKey = [u128; 64];
+type SPHINCSWOTSTWSignature = (u256, u32, [u128; 64]);
+type SPHINCSWOTSTWSignProof = (u128, SPHINCSWOTSTWSignature, SPHINCSWOTSTWKey, u32, u128);
+type SPHINCSMerklePath = [u128; 12];
+type XMSSSignature = (SPHINCSWOTSTWSignature, SPHINCSMerklePath);
+type SPHINCSPK = (u128, u128);
+type XMSSHTSignature = [XMSSSignature; 2];
+type SPHINCSSignature = (SPHINCSFORSSignature, XMSSHTSignature);
+type SPHINCSSignProof = (u256, SPHINCSPK, SPHINCSSignature);
+type UXMSSSignature = (SPHINCSWOTSTWSignature, List<u128, 512>, u32);
+type UXMSSSignProof = (u256, SPHINCSPK, UXMSSSignature);
+type SHRINCSSignProof = (u256, SPHINCSPK, Either<UXMSSSignature, SPHINCSSignature>, u128);
+
+fn get_lamport_pub_key(private: KeyPair, ctx: ()) -> (KeyPair, ()) {
+    let (key1, key2): KeyPair = private;
+    ((sha256_of_256(key1), sha256_of_256(key2)), ())
+}
+fn get_lamport_signature(el: KeyPair, ctx: (u256, u8)) -> (u256, (u256, u8)) {
+    let (message_hash, idx): (u256, u8) = ctx;
+    let bit: u1 = get_bit_at(message_hash, idx);
+    let (key1, key2): KeyPair = el;
+    let required_key: u256 = match jet::eq_1(bit, 0) {
+        true => key1,
+        false => key2,
+    };
+    let (_, new_idx): (bool, u8) = jet::add_8(idx, 1);
+    (required_key, (message_hash, new_idx))
+}
+fn get_lamport_pub_key_map_arr_1(arr: [KeyPair; 1], ctx: ()) -> ([KeyPair; 1], ()) { let (res, ctx): (KeyPair, ()) = get_lamport_pub_key(<[KeyPair; 1]>::into(arr), ctx); ([res], ctx) }
+fn get_lamport_pub_key_map_arr_2(arr: [KeyPair; 2], ctx: ()) -> ([KeyPair; 2], ()) { let (arr1, arr2): ([KeyPair; 1], [KeyPair; 1]) = <[KeyPair; 2]>::into(arr); let (res1, ctx): ([KeyPair; 1], ()) = get_lamport_pub_key_map_arr_1(arr1, ctx); let (res2, ctx): ([KeyPair; 1], ()) = get_lamport_pub_key_map_arr_1(arr2, ctx); (<([KeyPair; 1], [KeyPair; 1])>::into((res1, res2)), ctx) }
+fn get_lamport_pub_key_map_arr_4(arr: [KeyPair; 4], ctx: ()) -> ([KeyPair; 4], ()) { let (arr1, arr2): ([KeyPair; 2], [KeyPair; 2]) = <[KeyPair; 4]>::into(arr); let (res1, ctx): ([KeyPair; 2], ()) = get_lamport_pub_key_map_arr_2(arr1, ctx); let (res2, ctx): ([KeyPair; 2], ()) = get_lamport_pub_key_map_arr_2(arr2, ctx); (<([KeyPair; 2], [KeyPair; 2])>::into((res1, res2)), ctx) }
+fn get_lamport_pub_key_map_arr_8(arr: [KeyPair; 8], ctx: ()) -> ([KeyPair; 8], ()) { let (arr1, arr2): ([KeyPair; 4], [KeyPair; 4]) = <[KeyPair; 8]>::into(arr); let (res1, ctx): ([KeyPair; 4], ()) = get_lamport_pub_key_map_arr_4(arr1, ctx); let (res2, ctx): ([KeyPair; 4], ()) = get_lamport_pub_key_map_arr_4(arr2, ctx); (<([KeyPair; 4], [KeyPair; 4])>::into((res1, res2)), ctx) }
+fn get_lamport_pub_key_map_arr_16(arr: [KeyPair; 16], ctx: ()) -> ([KeyPair; 16], ()) { let (arr1, arr2): ([KeyPair; 8], [KeyPair; 8]) = <[KeyPair; 16]>::into(arr); let (res1, ctx): ([KeyPair; 8], ()) = get_lamport_pub_key_map_arr_8(arr1, ctx); let (res2, ctx): ([KeyPair; 8], ()) = get_lamport_pub_key_map_arr_8(arr2, ctx); (<([KeyPair; 8], [KeyPair; 8])>::into((res1, res2)), ctx) }
+fn get_lamport_pub_key_map_arr_32(arr: [KeyPair; 32], ctx: ()) -> ([KeyPair; 32], ()) { let (arr1, arr2): ([KeyPair; 16], [KeyPair; 16]) = <[KeyPair; 32]>::into(arr); let (res1, ctx): ([KeyPair; 16], ()) = get_lamport_pub_key_map_arr_16(arr1, ctx); let (res2, ctx): ([KeyPair; 16], ()) = get_lamport_pub_key_map_arr_16(arr2, ctx); (<([KeyPair; 16], [KeyPair; 16])>::into((res1, res2)), ctx) }
+fn get_lamport_pub_key_map_arr_64(arr: [KeyPair; 64], ctx: ()) -> ([KeyPair; 64], ()) { let (arr1, arr2): ([KeyPair; 32], [KeyPair; 32]) = <[KeyPair; 64]>::into(arr); let (res1, ctx): ([KeyPair; 32], ()) = get_lamport_pub_key_map_arr_32(arr1, ctx); let (res2, ctx): ([KeyPair; 32], ()) = get_lamport_pub_key_map_arr_32(arr2, ctx); (<([KeyPair; 32], [KeyPair; 32])>::into((res1, res2)), ctx) }
+fn get_lamport_pub_key_map_arr_128(arr: [KeyPair; 128], ctx: ()) -> ([KeyPair; 128], ()) { let (arr1, arr2): ([KeyPair; 64], [KeyPair; 64]) = <[KeyPair; 128]>::into(arr); let (res1, ctx): ([KeyPair; 64], ()) = get_lamport_pub_key_map_arr_64(arr1, ctx); let (res2, ctx): ([KeyPair; 64], ()) = get_lamport_pub_key_map_arr_64(arr2, ctx); (<([KeyPair; 64], [KeyPair; 64])>::into((res1, res2)), ctx) }
+fn get_lamport_pub_key_map_arr_256(arr: [KeyPair; 256], ctx: ()) -> ([KeyPair; 256], ()) { let (arr1, arr2): ([KeyPair; 128], [KeyPair; 128]) = <[KeyPair; 256]>::into(arr); let (res1, ctx): ([KeyPair; 128], ()) = get_lamport_pub_key_map_arr_128(arr1, ctx); let (res2, ctx): ([KeyPair; 128], ()) = get_lamport_pub_key_map_arr_128(arr2, ctx); (<([KeyPair; 128], [KeyPair; 128])>::into((res1, res2)), ctx) }
+fn get_lamport_signature_map_arr_1(arr: [KeyPair; 1], ctx: (u256, u8)) -> ([u256; 1], (u256, u8)) { let (res, ctx): (u256, (u256, u8)) = get_lamport_signature(<[KeyPair; 1]>::into(arr), ctx); ([res], ctx) }
+fn get_lamport_signature_map_arr_2(arr: [KeyPair; 2], ctx: (u256, u8)) -> ([u256; 2], (u256, u8)) { let (arr1, arr2): ([KeyPair; 1], [KeyPair; 1]) = <[KeyPair; 2]>::into(arr); let (res1, ctx): ([u256; 1], (u256, u8)) = get_lamport_signature_map_arr_1(arr1, ctx); let (res2, ctx): ([u256; 1], (u256, u8)) = get_lamport_signature_map_arr_1(arr2, ctx); (<([u256; 1], [u256; 1])>::into((res1, res2)), ctx) }
+fn get_lamport_signature_map_arr_4(arr: [KeyPair; 4], ctx: (u256, u8)) -> ([u256; 4], (u256, u8)) { let (arr1, arr2): ([KeyPair; 2], [KeyPair; 2]) = <[KeyPair; 4]>::into(arr); let (res1, ctx): ([u256; 2], (u256, u8)) = get_lamport_signature_map_arr_2(arr1, ctx); let (res2, ctx): ([u256; 2], (u256, u8)) = get_lamport_signature_map_arr_2(arr2, ctx); (<([u256; 2], [u256; 2])>::into((res1, res2)), ctx) }
+fn get_lamport_signature_map_arr_8(arr: [KeyPair; 8], ctx: (u256, u8)) -> ([u256; 8], (u256, u8)) { let (arr1, arr2): ([KeyPair; 4], [KeyPair; 4]) = <[KeyPair; 8]>::into(arr); let (res1, ctx): ([u256; 4], (u256, u8)) = get_lamport_signature_map_arr_4(arr1, ctx); let (res2, ctx): ([u256; 4], (u256, u8)) = get_lamport_signature_map_arr_4(arr2, ctx); (<([u256; 4], [u256; 4])>::into((res1, res2)), ctx) }
+fn get_lamport_signature_map_arr_16(arr: [KeyPair; 16], ctx: (u256, u8)) -> ([u256; 16], (u256, u8)) { let (arr1, arr2): ([KeyPair; 8], [KeyPair; 8]) = <[KeyPair; 16]>::into(arr); let (res1, ctx): ([u256; 8], (u256, u8)) = get_lamport_signature_map_arr_8(arr1, ctx); let (res2, ctx): ([u256; 8], (u256, u8)) = get_lamport_signature_map_arr_8(arr2, ctx); (<([u256; 8], [u256; 8])>::into((res1, res2)), ctx) }
+fn get_lamport_signature_map_arr_32(arr: [KeyPair; 32], ctx: (u256, u8)) -> ([u256; 32], (u256, u8)) { let (arr1, arr2): ([KeyPair; 16], [KeyPair; 16]) = <[KeyPair; 32]>::into(arr); let (res1, ctx): ([u256; 16], (u256, u8)) = get_lamport_signature_map_arr_16(arr1, ctx); let (res2, ctx): ([u256; 16], (u256, u8)) = get_lamport_signature_map_arr_16(arr2, ctx); (<([u256; 16], [u256; 16])>::into((res1, res2)), ctx) }
+fn get_lamport_signature_map_arr_64(arr: [KeyPair; 64], ctx: (u256, u8)) -> ([u256; 64], (u256, u8)) { let (arr1, arr2): ([KeyPair; 32], [KeyPair; 32]) = <[KeyPair; 64]>::into(arr); let (res1, ctx): ([u256; 32], (u256, u8)) = get_lamport_signature_map_arr_32(arr1, ctx); let (res2, ctx): ([u256; 32], (u256, u8)) = get_lamport_signature_map_arr_32(arr2, ctx); (<([u256; 32], [u256; 32])>::into((res1, res2)), ctx) }
+fn get_lamport_signature_map_arr_128(arr: [KeyPair; 128], ctx: (u256, u8)) -> ([u256; 128], (u256, u8)) { let (arr1, arr2): ([KeyPair; 64], [KeyPair; 64]) = <[KeyPair; 128]>::into(arr); let (res1, ctx): ([u256; 64], (u256, u8)) = get_lamport_signature_map_arr_64(arr1, ctx); let (res2, ctx): ([u256; 64], (u256, u8)) = get_lamport_signature_map_arr_64(arr2, ctx); (<([u256; 64], [u256; 64])>::into((res1, res2)), ctx) }
+fn get_lamport_signature_map_arr_256(arr: [KeyPair; 256], ctx: (u256, u8)) -> ([u256; 256], (u256, u8)) { let (arr1, arr2): ([KeyPair; 128], [KeyPair; 128]) = <[KeyPair; 256]>::into(arr); let (res1, ctx): ([u256; 128], (u256, u8)) = get_lamport_signature_map_arr_128(arr1, ctx); let (res2, ctx): ([u256; 128], (u256, u8)) = get_lamport_signature_map_arr_128(arr2, ctx); (<([u256; 128], [u256; 128])>::into((res1, res2)), ctx) }
+fn get_lamport_public_key(private_key: [KeyPair; 256]) -> [KeyPair; 256] {
+    let (res, _): ([KeyPair; 256], ()) = get_lamport_pub_key_map_arr_256(private_key, ());
+    res
+}
+fn lamport_signature(message_hash: u256, private_key: [KeyPair; 256]) -> [u256; 256] {
+    let (signature, _): ([u256; 256], (u256, u8)) = get_lamport_signature_map_arr_256(private_key, (message_hash, 0));
+    signature
+}
+fn get_lamport_pub_key_iter(el: KeyPair, ctx: (u8, u8, u256, u1)) -> (u8, u8, u256, u1) {
+    let (idx, pos, hash, bit): (u8, u8, u256, u1) = ctx;
+    let (_, new_idx): (bool, u8) = jet::add_8(idx, 1);
+    match jet::eq_8(idx, pos) {
+        true => {
+            let (key1, key2): KeyPair = el;
+            let required_key: u256 = match jet::eq_1(bit, 0) {
+                true => key1,
+                false => key2,
+            };
+            (new_idx, pos, required_key, bit)
+        },
+        false => (new_idx, pos, hash, bit),
+    }
+}
+fn check_lamport_signature(el: u256, ctx: (u8, u256, [KeyPair; 256])) -> (u8, u256, [KeyPair; 256]) {
+    let (idx, message_hash, pub_key): (u8, u256, [KeyPair; 256]) = ctx;
+    let (_, bit_pos): (bool, u8) = jet::subtract_8(255, idx);
+    let bit: u1 = get_bit_at(message_hash, bit_pos);
+    let (_, _, pk_elem, _): (u8, u8, u256, u1) = array_fold::<get_lamport_pub_key_iter, 256>(pub_key, (0, idx, 0, bit));
+    assert!(jet::eq_256(sha256_of_256(el), pk_elem));
+    let (_, new_idx): (bool, u8) = jet::add_8(idx, 1);
+    (new_idx, message_hash, pub_key)
+}
+fn lamport_verify(proof: LamportSignProof) {
+    let (message_hash, signature, public_key): LamportSignProof = proof;
+    let _: (u8, u256, [KeyPair; 256]) = array_fold::<check_lamport_signature, 256>(signature, (0, message_hash, public_key));
+}
+
+fn main() {
+    let proof: LamportSignProof = (witness::MESSAGE_HASH, witness::SIGNATURE, witness::PUBLIC_KEY);
+    lamport_verify(proof);
+}
