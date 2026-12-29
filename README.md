@@ -1,6 +1,6 @@
 # simplicity-opt
 
-`simplicity-opt` is a compile-time combinator and e-graph (`egg`) optimizer for unpruned **Simplicity** and **SimplicityHL** programs targeting Liquid transaction weight (`tx_weight_wu`). It optimizes the full unpruned program DAG without inspecting witness values or transaction environments, then checks the result through wire round-tripping, the Rust `BitMachine`, C `libsimplicity` `CHECK_ALL`, and witness-tamper parity.
+`simplicity-opt` is a compile-time combinator and e-graph (`egg`) optimizer for unpruned **Simplicity** and **SimplicityHL** programs targeting Liquid transaction weight (`tx_weight_wu`). It optimizes witness-free `CommitNode` bodies (`f : P → 1`), can emit/optimize/link **Simplicity Object Format (SOF)** JSON objects (`SimplicityHL#468` / `rust-simplicity#422`), and verifies every benchmark after spend-time pruning through wire round-tripping, the Rust `BitMachine`, C `libsimplicity` `CHECK_ALL`, and witness-tamper parity.
 
 ## Benchmark Results
 
@@ -26,7 +26,7 @@ Five small `SimplicityHL` example files (`array_fold`, `cat`, `modules`, `patter
 
 ## How It Works
 
-- **Hash-consed typed DAG IR:** Imports a finalized unpruned `RedeemNode` DAG into an interned arena tracking exact Simplicity types, `NodeBounds`, and conservative 4-bit effects (`may_fail`, `reads_env`, `has_witness`, `has_hidden`). Witness-bearing subtrees skip `Ihr` deduplication so test witness values never alter DAG structure.
+- **Hash-consed typed DAG IR:** Imports either a witness-free `CommitNode` (`f : P → 1`, preserving witness names in `NoSharing` post order) or an unpruned `RedeemNode` DAG into an interned arena tracking exact Simplicity types, `NodeBounds`, and conservative 4-bit effects (`may_fail`, `reads_env`, `has_witness`, `has_hidden`). Witness-bearing subtrees skip `Ihr` deduplication so test witness values never alter DAG structure.
 - **Algebraic & jet simplifications:** Applies failure-safe combinator rewrites, sum/assertion hoisting, Core jet peepholes, `Ctx8` stream coalescing, and budgeted pure-wiring pushdown across `Comp` boundaries.
 - **Liveness & frame cleanup:** Runs backward product-tree demand narrowing, eliminates passthrough outputs, deduplicates repeated leaves, and rebalances product frames around hot `Comp`/`Case` paths.
 - **Constant folding & specialization:** Folds closed deterministic sub-expressions via `BitMachine`, propagates partial-constant tags globally without duplication, and applies budgeted value-sensitive specialization pruned against estimated Liquid transaction weight (using static type-derived witness sizes).
@@ -49,7 +49,7 @@ In parallel, `lean/SimplicityOpt/` provides a zero-Mathlib Lean 4 formalization 
 
 ## Limitations & Gaps
 
-- **Frontend representation:** The optimizer currently wraps finalized unpruned `RedeemNode` DAGs (carrying witness slots strictly as opaque leaves and never inspecting values or `ElementsEnv`) rather than operating directly on `CommitNode` or named-witness `IR-3` objects.
+- **Simplicity Object Format (SOF) support:** `simplicity-opt` supports witness-free `CommitNode` (`f : P → 1`) optimization and draft SOF JSON v0 (`SimplicityHL#468` / `rust-simplicity#422`, with input tolerance for `SimplicityHL#486`), tested for interoperability with `rust-simplicity#422`'s `simplicity-object` crate. Because SOF is still an active draft spec, compiling `.simf` files that reference `param::` inside helper functions (outside `main`) requires upstream IR-1 compiler support; the standalone `opt-file` command still wraps `RedeemNode` for single-file spend benchmarking.
 - **Formal proof boundary:** Lean 4 proves core combinator rewrite laws, cost lemmas, and full-program algebraic certificates for 8 small contracts (`hl_cat`, `hl_p2pk`, `hl_modules`, `groth16_fp_mul`, `hl_p2pkh`, `hl_ctv`, `hl_htlc_complete`, `hl_sighash_none`). Those 8 certificates are emitted by a separate proof-producing algebraic simplifier (`src/cert.rs`), not by the full 11-pass optimizer pipeline. Jet peepholes, constant propagation/specialization, frame rebalancing, word compression, outlining, large SHRINCS/Lamport rewrites, and the manual `C/jets.c` jet-totality allowlist are currently verified empirically, not end-to-end in Lean.
 - **Compile-time `CMR` changes:** Like any compiler optimizer, `simplicity-opt` produces a new program `CMR`/`IHR` and must run at compile time before funding an address.
 - **Pure literal examples:** Five `SimplicityHL` example files fold to `unit` (`1 B`) because they contain no witnesses and read no transaction environment jets.
@@ -65,17 +65,24 @@ In parallel, `lean/SimplicityOpt/` provides a zero-Mathlib Lean 4 formalization 
 # 2. Build the optimizer
 cargo build --profile fast
 
-# 3. Optimize a standalone SimplicityHL file
+# 3. Emit, optimize, and link Simplicity Object Format (SOF) JSON objects
+./target/fast/simp-opt emit-sof upstream/SimplicityHL/examples/p2pk.simf -o p2pk.sof.json
+./target/fast/simp-opt opt-sof p2pk.sof.json -o p2pk.opt.sof.json
+./target/fast/simp-opt link-sof p2pk.opt.sof.json \
+  --args upstream/SimplicityHL/examples/p2pk.args \
+  --wit upstream/SimplicityHL/examples/p2pk.wit --tamper
+
+# 4. Optimize a standalone SimplicityHL file directly
 ./target/fast/simp-opt opt-file upstream/SimplicityHL/examples/ctv.simf
 ./target/fast/simp-opt opt-file upstream/SimplicityHL/examples/p2pkh.simf \
   --wit upstream/SimplicityHL/examples/p2pkh.wit --tamper
 
-# 4. Cache the 25-benchmark corpus and run all gates (tests, C CHECK_ALL, Lean, hygiene)
+# 5. Cache the 25-benchmark corpus and run all gates (tests, C CHECK_ALL, Lean, hygiene)
 ./target/fast/simp-opt build-cache
 ./scripts/loop.sh --strict
 ```
 
-The standalone `opt-file` subcommand accepts optional `--args`, `--wit`, `--unstable`, `--tamper`, and `--out <path>` flags. Running `./scripts/loop.sh --strict` requires Lean 4 (`elan`, using the toolchain in `lean/lean-toolchain`); `./scripts/loop.sh` skips the Lean check if `lake` is not installed.
+The standalone `opt-file` subcommand accepts optional `--args`, `--wit`, `--unstable`, `--tamper`, and `--out <path>` flags. The SOF commands support `--unstable`, `--no-opt`, `--args`, `--wit`, `--tamper`, `--lock-time-blocks`, and `--lock-time-seconds`. Running `./scripts/loop.sh --strict` requires Lean 4 (`elan`, using the toolchain in `lean/lean-toolchain`); `./scripts/loop.sh` skips the Lean check if `lake` is not installed.
 
 ## License
 

@@ -15,6 +15,9 @@ use simplicity_opt::cost::{
 use simplicity_opt::ir::DagIr;
 use simplicity_opt::passes::const_fold::ConstFoldMode;
 use simplicity_opt::passes::{optimize_ir, OptConfig};
+use simplicity_opt::sof::{
+    compile_simf_to_sof, link_sof_const, optimize_sof, parse_values_json, satisfy_sof, SofObject,
+};
 use simplicity_opt::verify::{verify_program_full, verify_tamper_rejected};
 
 #[derive(Parser)]
@@ -87,6 +90,48 @@ enum Cmd {
         /// Run witness bit-flip tamper rejection checks
         #[arg(long)]
         tamper: bool,
+    },
+    /// Compile a SimplicityHL (.simf) file to a Simplicity Object Format (SOF) JSON file
+    EmitSof {
+        /// Path to the .simf source file
+        file: PathBuf,
+        /// Optional output path for the SOF JSON object (defaults to stdout)
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Enable unstable SimplicityHL features
+        #[arg(long)]
+        unstable: bool,
+        /// Emit the unoptimized SOF object
+        #[arg(long)]
+        no_opt: bool,
+    },
+    /// Optimize an existing Simplicity Object Format (SOF) JSON object (f : P -> 1)
+    OptSof {
+        /// Path to the input SOF JSON file
+        input: PathBuf,
+        /// Optional output path for the optimized SOF JSON object (defaults to stdout)
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Link an SOF JSON object via `const` strategy and optionally verify with witnesses
+    LinkSof {
+        /// Path to the SOF JSON file
+        file: PathBuf,
+        /// Optional .args JSON file with parameter values
+        #[arg(long)]
+        args: Option<PathBuf>,
+        /// Optional .wit JSON file with witness values (runs C CHECK_ALL verification)
+        #[arg(long)]
+        wit: Option<PathBuf>,
+        /// Run witness bit-flip tamper rejection checks
+        #[arg(long)]
+        tamper: bool,
+        /// Optional Elements lock_time block height for env-dependent verification
+        #[arg(long)]
+        lock_time_blocks: Option<u32>,
+        /// Optional Elements lock_time timestamp (seconds) for env-dependent verification
+        #[arg(long)]
+        lock_time_seconds: Option<u32>,
     },
     /// Emit machine-checked Lean 4 rewrite certificates (`GeneratedCert.lean`)
     EmitLean {
@@ -492,6 +537,180 @@ fn main() {
                 println!("  Wrote             : {}", out_path.display());
             }
             println!("[opt-file] done in {:.3}s", t0.elapsed().as_secs_f64());
+        }
+        Cmd::EmitSof {
+            file,
+            out,
+            unstable,
+            no_opt,
+        } => {
+            let t0 = Instant::now();
+            let cfg = OptConfig::default();
+            let (sof, base_bytes, changes) =
+                compile_simf_to_sof(&file, unstable, !no_opt, &cfg).unwrap_or_else(|e| {
+                    eprintln!("[emit-sof] error: {e}");
+                    std::process::exit(1);
+                });
+            let json = sof.to_json_pretty().unwrap_or_else(|e| {
+                eprintln!("[emit-sof] serialize error: {e}");
+                std::process::exit(1);
+            });
+            let opt_bytes = sof.body_bytes().map(|b| b.len()).unwrap_or(0);
+            let pnames: Vec<&str> = sof.params.iter().map(|p| p.name.as_str()).collect();
+            let wnames: Vec<&str> = sof.witnesses.iter().map(|w| w.name.as_str()).collect();
+            if let Some(out_path) = out {
+                if let Some(parent) = out_path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        fs::create_dir_all(parent).ok();
+                    }
+                }
+                fs::write(&out_path, json).expect("write SOF JSON");
+                println!("File: {}", file.display());
+                println!("  body_cmr  : {}", sof.body_cmr);
+                println!("  body B    : {base_bytes} -> {opt_bytes} ({changes} rewrite steps)");
+                println!("  params    : {pnames:?}");
+                println!("  witnesses : {wnames:?}");
+                println!("  wrote     : {} ({:.3}s)", out_path.display(), t0.elapsed().as_secs_f64());
+            } else {
+                eprintln!(
+                    "[emit-sof] body_cmr={} body={}B->{}B steps={} params={pnames:?} witnesses={wnames:?} ({:.3}s)",
+                    sof.body_cmr,
+                    base_bytes,
+                    opt_bytes,
+                    changes,
+                    t0.elapsed().as_secs_f64()
+                );
+                print!("{json}");
+            }
+        }
+        Cmd::OptSof { input, out } => {
+            let t0 = Instant::now();
+            let raw = fs::read_to_string(&input).unwrap_or_else(|e| {
+                eprintln!("[opt-sof] read {}: {e}", input.display());
+                std::process::exit(1);
+            });
+            let sof = SofObject::from_json(&raw).unwrap_or_else(|e| {
+                eprintln!("[opt-sof] invalid SOF: {e}");
+                std::process::exit(1);
+            });
+            let base_bytes = sof.body_bytes().map(|b| b.len()).unwrap_or(0);
+            let (opt_sof, changes) = optimize_sof(&sof, &OptConfig::default()).unwrap_or_else(|e| {
+                eprintln!("[opt-sof] optimize error: {e}");
+                std::process::exit(1);
+            });
+            let opt_bytes = opt_sof.body_bytes().map(|b| b.len()).unwrap_or(0);
+            let json = opt_sof.to_json_pretty().unwrap_or_else(|e| {
+                eprintln!("[opt-sof] serialize error: {e}");
+                std::process::exit(1);
+            });
+            if let Some(out_path) = out {
+                if let Some(parent) = out_path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        fs::create_dir_all(parent).ok();
+                    }
+                }
+                fs::write(&out_path, json).expect("write optimized SOF JSON");
+                println!("Input: {}", input.display());
+                println!("  base body_cmr : {}", sof.body_cmr);
+                println!("  opt  body_cmr : {}", opt_sof.body_cmr);
+                println!("  body B        : {base_bytes} -> {opt_bytes} ({changes} rewrite steps)");
+                println!("  wrote         : {} ({:.3}s)", out_path.display(), t0.elapsed().as_secs_f64());
+            } else {
+                eprintln!(
+                    "[opt-sof] {} -> {} body={}B->{}B steps={} ({:.3}s)",
+                    sof.body_cmr,
+                    opt_sof.body_cmr,
+                    base_bytes,
+                    opt_bytes,
+                    changes,
+                    t0.elapsed().as_secs_f64()
+                );
+                print!("{json}");
+            }
+        }
+        Cmd::LinkSof {
+            file,
+            args,
+            wit,
+            tamper,
+            lock_time_blocks,
+            lock_time_seconds,
+        } => {
+            let t0 = Instant::now();
+            let raw = fs::read_to_string(&file).unwrap_or_else(|e| {
+                eprintln!("[link-sof] read {}: {e}", file.display());
+                std::process::exit(1);
+            });
+            let sof = SofObject::from_json(&raw).unwrap_or_else(|e| {
+                eprintln!("[link-sof] invalid SOF: {e}");
+                std::process::exit(1);
+            });
+            let param_vals = if let Some(ap) = args {
+                let s = fs::read_to_string(&ap).unwrap_or_else(|e| {
+                    eprintln!("[link-sof] read args {}: {e}", ap.display());
+                    std::process::exit(1);
+                });
+                parse_values_json(&s, &sof.params).unwrap_or_else(|e| {
+                    eprintln!("[link-sof] parse args error: {e}");
+                    std::process::exit(1);
+                })
+            } else {
+                std::collections::BTreeMap::new()
+            };
+            let linked = link_sof_const(&sof, &param_vals).unwrap_or_else(|e| {
+                eprintln!("[link-sof] link error: {e}");
+                std::process::exit(1);
+            });
+            println!("SOF: {}", file.display());
+            println!("  body_cmr   : {}", sof.body_cmr);
+            println!("  linked CMR : {}", linked.cmr());
+
+            if wit.is_some() || sof.witnesses.is_empty() {
+                let wit_vals = if let Some(wp) = wit {
+                    let s = fs::read_to_string(&wp).unwrap_or_else(|e| {
+                        eprintln!("[link-sof] read wit {}: {e}", wp.display());
+                        std::process::exit(1);
+                    });
+                    parse_values_json(&s, &sof.witnesses).unwrap_or_else(|e| {
+                        eprintln!("[link-sof] parse wit error: {e}");
+                        std::process::exit(1);
+                    })
+                } else {
+                    std::collections::BTreeMap::new()
+                };
+                let redeem = satisfy_sof(&sof, &linked, &wit_vals).unwrap_or_else(|e| {
+                    eprintln!("[link-sof] satisfy error: {e}");
+                    std::process::exit(1);
+                });
+                let env_spec = EnvSpec {
+                    lock_time_blocks,
+                    lock_time_seconds,
+                    ..EnvSpec::default()
+                };
+                let env = env_spec.to_elements_env();
+                let (vr, pruned) = verify_program_full(&redeem, &env).unwrap_or_else(|e| {
+                    eprintln!("[link-sof] verify error: {e}");
+                    std::process::exit(1);
+                });
+                let (m, _) = measure_redeem(&redeem, &env).unwrap_or_else(|e| {
+                    eprintln!("[link-sof] measure error: {e}");
+                    std::process::exit(1);
+                });
+                println!("  pruned B   : {}", m.prog_bytes);
+                println!("  witness B  : {}", m.wit_bytes);
+                println!("  mWU        : {}", m.cost_mwu);
+                println!("  annex pad  : {} B", m.annex_padding_bytes);
+                println!("  Liquid WU  : {}", m.tx_weight_wu);
+                println!("  C CHECK_ALL: {}", if vr.c_consensus_ok { "PASS" } else { "FAIL" });
+                if tamper {
+                    let tr = verify_tamper_rejected(&pruned, &env).unwrap_or_else(|e| {
+                        eprintln!("[link-sof] tamper error: {e}");
+                        std::process::exit(1);
+                    });
+                    println!("  tamper rej : {tr}");
+                }
+            }
+            println!("[link-sof] done in {:.3}s", t0.elapsed().as_secs_f64());
         }
         Cmd::EmitLean { out } => {
             let full_out = if out.is_absolute() { out } else { cli.root.join(out) };

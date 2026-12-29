@@ -15,9 +15,9 @@ On real Liquid contracts, frame copying and redundant combinators often dominate
 
 ## 2. Pipeline Overview
 
-Optimization runs strictly on the **unpruned** `RedeemNode` DAG (`item.unpruned`). Neither `ElementsEnv` nor concrete witness values are consulted during optimization; witnesses are carried through solely as opaque leaves so the resulting unpruned `RedeemNode` can be pruned and checked via C `libsimplicity` `CHECK_ALL` afterward.
+Optimization runs strictly on witness-free or unpruned DAGs (`CommitNode` `f : P → 1` for SOF, or unpruned `RedeemNode` for the corpus benchmark harness). Neither `ElementsEnv` nor concrete witness values are consulted during optimization; when optimizing `RedeemNode` inputs, witnesses are carried through solely as opaque leaves so the result can be pruned and checked via C `libsimplicity` `CHECK_ALL` afterward.
 
-1. **Typed Hash-Consed DAG IR (`src/ir.rs`):** Interned arena carrying exact finalized `(src, tgt)` types keyed in O(1) by 32-byte `Tmr`, `NodeBounds`, and shared child-remapping helpers (`rebuild_with`, `rebuild_node`). `to_redeem` applies `Ihr`-based maximal sharing only to witness-free subtrees so distinct witness IDs are never merged and concrete test witness values never alter DAG structure.
+1. **Typed Hash-Consed DAG IR (`src/ir.rs`):** Interned arena carrying exact finalized `(src, tgt)` types keyed in O(1) by 32-byte `Tmr`, `NodeBounds`, and shared child-remapping helpers (`rebuild_with`, `rebuild_node`). Supports both `from_commit_named`/`to_commit` (preserving witness names in `NoSharing` post order) and `from_redeem`/`to_redeem`, plus `lift_params_to_input` for lifting `param::` placeholders into an explicit right-nested parameter product `P`. `to_redeem` and `to_commit` apply `Ihr`-based maximal sharing only to witness-free subtrees so distinct witness IDs are never merged and concrete test witness values never alter DAG structure.
 2. **Conservative Effect Analysis (`src/effects.rs`):** Tracks 4-bit summaries `(may_fail, reads_env, has_witness, has_hidden)`. Any jet not manually verified total in `upstream/simplicity/C/jets.c` defaults to `may_fail = true`.
 3. **Fixpoint Simplification Loop (`src/passes/`):**
    - `algebraic`: category laws, product beta/eta, failure-commutative swaps, canonical outward sum hoisting, `AssertL`/`AssertR` composition hoisting and context decoupling, boolean complement fusion, and constant-pair fusion.
@@ -43,6 +43,14 @@ Optimization runs strictly on the **unpruned** `RedeemNode` DAG (`item.unpruned`
 - Typed proof-certificate DSL with unconditional soundness `Cert.sound : Cert t1 t2 -> t1 ≈ t2`.
 - `simp-opt emit-lean` emits representative pattern certificates and 8 end-to-end full-program algebraic certificates from unpruned corpus inputs into `lean/SimplicityOpt/GeneratedCert.lean`.
 
-## 4. Relationship to `CommitNode` / `IR-3`
+## 4. Simplicity Object Format (`src/sof.rs`)
 
-All optimization passes are already witness-value-blind and environment-blind. Wrapping finalized `RedeemNode` DAGs today is solely a convenient transport to carry witness data unchanged through spend-time pruning and C `CHECK_ALL` verification. Moving the frontend to `CommitNode` or an object-level named-witness `IR-3` representation requires only a thin wrapper mapping named witness IDs to `Op::Witness { id, .. }`.
+`src/sof.rs` implements the draft SOF JSON v0 format (`BlockstreamResearch/SimplicityHL#468` and `BlockstreamResearch/rust-simplicity#422`, with input tolerance for `SimplicityHL#486`'s `sof_version` key and optional `jet_set.hash`):
+
+- Canonical `type_text` formatter/parser (`1`, `2`, `2^N`, `A+B`, `A*B`, `A?`).
+- Canonical `jet_set.hash` (`SHA256(SHA256("Simplicity\x1fJetSet") || rows)` sorted by jet bit encoding).
+- `emit-sof`: parses `.simf` parameters via `TemplateAst`, rewrites each `param::` occurrence in `main` to a unique placeholder witness, recovers exact `NoSharing` witness names via a logarithmic binary probe, lifts placeholders into `f : P → 1`, runs `optimize_ir`, and emits a wallet-ready SOF JSON object.
+- `opt-sof`: object-to-object optimizer preserving `params`, `witnesses`, and `signatures` while updating `body`, `body_cmr`, and `provenance`.
+- `link-sof`: `const` linker (`comp (scribe p) f`) with optional spend-time verification and witness tamper checks.
+
+All optimization passes are witness-value-blind and environment-blind and preserve arbitrary `(P, 1)` root type arrows. When upstream `SimplicityHL` adds native IR-1 `f : P → 1` compilation (supporting `param::` inside helper functions) and exposes named witness order directly, the placeholder rewriter and binary probe can be removed.

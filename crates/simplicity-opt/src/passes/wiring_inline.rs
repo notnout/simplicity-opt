@@ -81,7 +81,9 @@ fn push_wiring(
         Op::Unit => Some(ir.unit(w_src)),
         Op::Iden => Some(w),
         Op::Word(val) => Some(ir.const_word(w_src, val)),
-        Op::Witness { id, value } => Some(ir.witness_with_id(id, w_src, value)),
+        Op::Witness { id, name, value } => {
+            Some(ir.witness_with_id_named(id, w_src, b_info.tgt, name, value))
+        }
         Op::Fail(e) => Some(ir.fail(w_src, b_info.tgt, e)),
         Op::Take(c) => match w_op {
             Op::Pair(wl, wr) => {

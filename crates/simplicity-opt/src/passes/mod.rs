@@ -151,8 +151,8 @@ fn static_wit_bytes(ir: &DagIr, root: NodeId) -> usize {
 }
 
 pub(crate) fn est_bytes(ir: &DagIr, id: NodeId) -> Option<(usize, usize)> {
-    let redeem = ir.to_redeem(id).ok()?;
-    let (p_bits, _w_bits) = crate::cost::encoded_bit_lengths(&redeem);
+    let commit = ir.to_commit(id).ok()?;
+    let p_bits = crate::cost::encoded_commit_bit_length(&commit);
     Some((p_bits.div_ceil(8), static_wit_bytes(ir, id)))
 }
 

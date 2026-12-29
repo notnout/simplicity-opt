@@ -841,7 +841,9 @@ fn remap_leaf_paths(
     let out = match info.op {
         Op::Unit => Some(ir.unit(new_src.clone())),
         Op::Word(w) => Some(ir.const_word(new_src.clone(), w)),
-        Op::Witness { id, value } => Some(ir.witness_with_id(id, new_src.clone(), value)),
+        Op::Witness { id, name, value } => {
+            Some(ir.witness_with_id_named(id, new_src.clone(), info.tgt.clone(), name, value))
+        }
         Op::Fail(e) => Some(ir.fail(new_src.clone(), info.tgt.clone(), e)),
         Op::Take(c) => {
             if frame_pos.is_empty() {

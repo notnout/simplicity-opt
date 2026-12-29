@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use simplicity::dag::{DagLike, InternalSharing};
 use simplicity::jet::elements::ElementsEnv;
-use simplicity::node::{Inner, RedeemNode};
+use simplicity::node::{CommitNode, Inner, RedeemNode};
 use simplicity::{elements, Cost};
 
 /// Complete exact consensus metrics for a Simplicity program (pruned or unpruned).
@@ -107,6 +107,14 @@ pub fn serialized_witness_stack_bytes(stack: &[Vec<u8>]) -> usize {
         len += compact_size_len(item.len()) + item.len();
     }
     len
+}
+
+/// Exact bit length of a witness-free `CommitNode` encoding.
+pub fn encoded_commit_bit_length(commit: &CommitNode) -> usize {
+    use simplicity::BitWriter;
+    let mut p_buf = Vec::new();
+    let mut bw = BitWriter::from(&mut p_buf as &mut dyn std::io::Write);
+    simplicity::encode::encode_program(commit, &mut bw).expect("encode_program")
 }
 
 /// Exact bit lengths of program and witness encoding.

@@ -175,7 +175,9 @@ fn specialize_const_arg(
         Op::Iden => Some(w),
         Op::Unit => Some(ir.unit(w_src)),
         Op::Word(val) => Some(ir.const_word(w_src, val)),
-        Op::Witness { id, value } => Some(ir.witness_with_id(id, w_src, value)),
+        Op::Witness { id, name, value } => {
+            Some(ir.witness_with_id_named(id, w_src, b_info.tgt, name, value))
+        }
         Op::Fail(e) => Some(ir.fail(w_src, b_info.tgt, e)),
         Op::Take(c) => match w_op {
             Op::Pair(wl, wr) if ir.get(wr).effects.is_droppable() => {

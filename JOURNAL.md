@@ -343,3 +343,21 @@ During reader-perspective review before publishing, we caught that `main.rs` (`C
    - Reorganized docs under `docs/` (`BENCHMARKS.md`, `ARCHITECTURE.md`, `PROOFS.md`, `DEAD_ENDS.md`) and sanitized external/local references.
    - Rewrote `README.md` to be concise, honest about limitations/proof boundaries, and free of internal codenames or hype.
 
+---
+
+## 15. Simplicity Object Format (SOF) Support & Upstream Interop
+
+In response to Blockstream's forum feedback pointing to `SimplicityHL#468` (SOF JSON v0), `SimplicityHL#485`/`#486`, and `rust-simplicity#422` (`simplicity-object`), added native witness-free `CommitNode` (`f : P → 1`) optimization and full SOF support without touching `upstream/`.
+
+1. **Native `CommitNode`, named witnesses, and `P → 1` lifting (`ir.rs`, `cost.rs`, `passes/mod.rs`):**
+   - Extended `Op::Witness` to carry optional `name: Option<String>` and `value: Option<Value>`.
+   - Added `from_commit_named`, `to_commit`, `witnesses_no_sharing`, `right_nested_product`, `lift_params_to_input`, and `encoded_commit_bit_length`, switching `est_bytes` to `to_commit` (bit-identical across all 25 corpus benchmarks).
+2. **SOF codec, compiler, optimizer, and linker (`sof.rs`, `main.rs`):**
+   - Added `format_type_text`/`parse_type_text`, `jet_set_hash` (`SHA256(SHA256("Simplicity\x1fJetSet") || rows)`), `SofObject` (`sof_json: 0` output matching `#468`/`#422`; accepts `sof_version: 0` from `#486` on input), `optimize_sof`, `compile_simf_to_sof` (per-occurrence `__SOF_PARAM_<idx>_<NAME>` placeholder rewriting + binary witness-name probe + `lift_params_to_input`), `link_sof_const`, `satisfy_sof`, and CLI subcommands `emit-sof`, `opt-sof`, `link-sof`.
+   - Added 6 SOF unit/integration tests (`52/52` unit tests total + `3/3` diff-fuzz tests pass).
+3. **Interoperability testing against `rust-simplicity#422` & `#468` JSON Schema:**
+   - `p2pk.sof.json` matched the canonical forum reference byte-for-byte (`body: "0oTwECwOKNjAQA=="`, `body_cmr: c9a5723b59bb04ded1246764c5f85ee849e6b42e55e003cc0b4891f82f58f84a`, `16 → 10 B`), linked to `254439710248...`, executed cleanly in `rust-simplicity#422`, and rejected wrong pubkey parameters.
+   - `ctv.sof.json`, a 3-param/3-witness `multi_param.sof.json` (including repeated `param::MIN_NONCE` across branches, linked with two distinct parameter sets), and `shrincs.sof.json` (`body_cmr: 3f7a4e8e5189c4c4684a24701e03c9fdcf402234d795531eb6cbec227534eb79`) all parsed and linked cleanly in `simplicity-object`.
+   - Two upstream spec/impl discrepancies noted: (a) `#468`'s `sof-object.schema.json` `type_text` regex `^[0-9^+*()]+$` omits `?` (needed by Option types in SHRINCS; `#422` and `#486` already include `?`); (b) `#422`'s `bind_const` wraps 0-param objects in `comp (unit, body)`, adding `100 mWU + 2 B` and changing the CMR relative to `#486`'s rule that 0-param linking returns `body` unchanged.
+
+

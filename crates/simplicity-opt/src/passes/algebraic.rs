@@ -165,7 +165,9 @@ fn simplify_take(ir: &mut DagIr, c: NodeId, rt: &Arc<FinalType>) -> NodeId {
         // take (fail e) -> fail e
         Op::Fail(e) => ir.fail(new_src, ci.tgt, e),
         // take (witness w) -> witness w
-        Op::Witness { id, value } => ir.witness_with_id(id, new_src, value),
+        Op::Witness { id, name, value } => {
+            ir.witness_with_id_named(id, new_src, ci.tgt, name, value)
+        }
         // take (word w) -> comp unit (word w)
         Op::Word(w) => {
             let u = ir.unit(new_src);
@@ -205,7 +207,9 @@ fn simplify_drop(ir: &mut DagIr, lt: &Arc<FinalType>, c: NodeId) -> NodeId {
     match ci.op {
         Op::Unit => ir.unit(new_src),
         Op::Fail(e) => ir.fail(new_src, ci.tgt, e),
-        Op::Witness { id, value } => ir.witness_with_id(id, new_src, value),
+        Op::Witness { id, name, value } => {
+            ir.witness_with_id_named(id, new_src, ci.tgt, name, value)
+        }
         Op::Word(w) => {
             let u = ir.unit(new_src);
             let wn = ir.word(w);

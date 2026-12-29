@@ -475,7 +475,9 @@ pub(crate) fn remap_input(
     let new_src = compact_ty(&src, &d_norm);
     let out: Option<NodeId> = match info.op {
         Op::Unit => Some(ir.unit(new_src.clone())),
-        Op::Witness { id, value } => Some(ir.witness_with_id(id, new_src.clone(), value)),
+        Op::Witness { id, name, value } => {
+            Some(ir.witness_with_id_named(id, new_src.clone(), info.tgt.clone(), name, value))
+        }
         Op::Fail(e) => Some(ir.fail(new_src.clone(), info.tgt, e)),
         Op::Iden => {
             // Only valid if target also matches new_src (never silently change output type!).
@@ -697,7 +699,9 @@ fn remap_case_arm(
     let expected_src = FinalType::product(a_ty.clone(), c_compact.clone());
     let out = match info.op {
         Op::Unit => Some(ir.unit(expected_src.clone())),
-        Op::Witness { id, value } => Some(ir.witness_with_id(id, expected_src.clone(), value)),
+        Op::Witness { id, name, value } => {
+            Some(ir.witness_with_id_named(id, expected_src.clone(), info.tgt.clone(), name, value))
+        }
         Op::Fail(e) => Some(ir.fail(expected_src.clone(), info.tgt.clone(), e)),
         Op::Iden => None,
         Op::Word(_) => None,
